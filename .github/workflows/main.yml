@@ -33,7 +33,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-0.1.18-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
+          key: ${{ runner.os }}-gradle-0.1.19-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
@@ -86,8 +86,8 @@ jobs:
                   applicationId "com.magai.mgserver"
                   minSdk 19
                   targetSdk 34
-                  versionCode 18
-                  versionName "0.1.18"
+                  versionCode 19
+                  versionName "0.1.19"
                   multiDexEnabled true
               }
 
@@ -202,7 +202,7 @@ jobs:
                   <TextView
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:text="Mg Server v0.1.18 — Mag"
+                      android:text="Mg Server v0.1.19 — Mag"
                       android:textColor="#FFFFFF"
                       android:textSize="22sp"
                       android:textStyle="bold" />
@@ -260,7 +260,7 @@ jobs:
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:layout_marginTop="10dp"
-                      android:text="كلمة المرور (اتركها فارغة للدخول المباشر)"
+                      android:text="كلمة المرور (تُطلب عند كل جلسة جديدة في المتصفح)"
                       android:textColor="#C5CADB"
                       android:textSize="13sp" />
 
@@ -393,17 +393,15 @@ jobs:
           import java.nio.charset.StandardCharsets;
           import java.util.ArrayList;
           import java.util.Collections;
-          import java.util.LinkedHashMap;
           import java.util.LinkedHashSet;
           import java.util.List;
           import java.util.Locale;
-          import java.util.Map;
           import java.util.Set;
           import java.util.UUID;
 
           public class MainActivity extends AppCompatActivity {
 
-              private static final String APP_VERSION = "0.1.18";
+              private static final String APP_VERSION = "0.1.19";
               private static final String DEFAULT_IP = "192.168.1.200";
               private static final String SESSION_COOKIE_NAME = "mg_session";
 
@@ -526,6 +524,36 @@ jobs:
                   return false;
               }
 
+              private String buildCaptiveLoginPageHtml() {
+                  return "<!DOCTYPE html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'>"
+                       + "<meta http-equiv='Cache-Control' content='no-store, no-cache, must-revalidate'>"
+                       + "<title>تسجيل الدخول — Mg Server v" + APP_VERSION + "</title>"
+                       + "<style>"
+                       + "*{box-sizing:border-box;}"
+                       + "body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090b10;color:#f3f4f6;font-family:Tahoma,sans-serif;padding:16px;}"
+                       + ".box{width:100%;max-width:340px;background:#131722;border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:24px;box-shadow:0 16px 40px rgba(0,0,0,0.55);text-align:center;}"
+                       + "h2{margin:0 0 8px;font-size:20px;color:#fff;}"
+                       + "p{margin:0 0 16px;font-size:13px;color:#9ca3af;}"
+                       + "input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #2d3548;background:#090b10;color:#fff;font-size:14px;margin-bottom:12px;}"
+                       + "button{width:100%;padding:11px;border:none;border-radius:10px;background:#e50914;color:#fff;font-size:14px;font-weight:bold;cursor:pointer;}"
+                       + ".msg{margin-top:10px;font-size:12px;color:#ff6b72;min-height:18px;}"
+                       + "</style></head><body>"
+                       + "<div class='box'>"
+                       + "<h2>Mg Server • Mag</h2>"
+                       + "<p>أدخل كلمة المرور للوصول إلى السيرفر المحلي</p>"
+                       + "<input id='pw' type='password' placeholder='كلمة المرور' autocomplete='off'>"
+                       + "<button onclick='loginNow()'>تسجيل الدخول</button>"
+                       + "<div class='msg' id='msg'></div>"
+                       + "</div>"
+                       + "<script>"
+                       + "function loginNow(){const v=document.getElementById('pw').value;const msg=document.getElementById('msg');msg.textContent='';"
+                       + "fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:v})})"
+                       + ".then(r=>{if(r.ok){window.location.replace('/');}else{msg.textContent='كلمة المرور غير صحيحة';}})"
+                       + ".catch(()=>{msg.textContent='تعذر الاتصال بالسيرفر';});}"
+                       + "document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')loginNow();});"
+                       + "</script></body></html>";
+              }
+
               private void requestStorageIfNeeded() {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                       if (!Environment.isExternalStorageManager()) {
@@ -613,7 +641,7 @@ jobs:
               private File resolveVirtualPath(String cleanRelPath) {
                   String trimmed = cleanRelPath == null ? "" : cleanRelPath.replaceFirst("^/+", "").replace("..", "").replaceAll("/+$", "");
                   if (trimmed.isEmpty()) {
-                      return null; // يمثل الجذر الافتراضي (MG Server أو نقاط التخزين)
+                      return null;
                   }
                   String[] parts = trimmed.split("/", 2);
                   StorageMount mount = findMountBySlug(parts[0]);
@@ -694,7 +722,6 @@ jobs:
                       String normRel = relPath == null ? "" : relPath.replaceFirst("^/+", "").replaceAll("/+$", "");
 
                       if (normRel.isEmpty()) {
-                          // عرض نقاط التخزين (الذاكرة الداخلية والذاكرة الخارجية) + محتوى مجلد MG Server
                           for (StorageMount m : detectReadableMounts()) {
                               String href = "/" + URLEncoder.encode(m.slug, "UTF-8") + "/";
                               foldersJson.add("{\"name\":\"" + escapeJson(m.label) + "\",\"path\":\"" + escapeJson(href) + "\",\"type\":\"folder\"}");
@@ -1109,6 +1136,17 @@ jobs:
 
                       boolean unlocked = hasValidSessionCookie(cookieHeader);
 
+                      if (!unlocked && !cleanPath.startsWith("/api/")) {
+                          byte[] loginBody = buildCaptiveLoginPageHtml().getBytes(StandardCharsets.UTF_8);
+                          PrintWriter pw = new PrintWriter(out, false);
+                          pw.print("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                                 + "Cache-Control: no-store, no-cache, must-revalidate\r\nContent-Length: " + loginBody.length + "\r\nConnection: close\r\n\r\n");
+                          pw.flush();
+                          out.write(loginBody);
+                          out.flush();
+                          return;
+                      }
+
                       File root = getRootDir();
                       if (!root.exists() && root.canWrite()) root.mkdirs();
 
@@ -1317,10 +1355,10 @@ jobs:
             grep -E "FAILURE:|Execution failed for task|Caused by:|error:" -A 4 build.log | tail -n 60 || true
             exit $EXIT_CODE
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Server-v0.1.18.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Server-v0.1.19.apk"
 
       - name: Upload Mg Server APK
         uses: actions/upload-artifact@v4
         with:
           name: mg-server-native-apk
-          path: MgServerProject/app/build/outputs/apk/debug/MG-Server-v0.1.18.apk
+          path: MgServerProject/app/build/outputs/apk/debug/MG-Server-v0.1.19.apk
