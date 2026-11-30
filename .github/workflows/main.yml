@@ -33,7 +33,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-0.1.19-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
+          key: ${{ runner.os }}-gradle-0.1.20-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
@@ -86,8 +86,8 @@ jobs:
                   applicationId "com.magai.mgserver"
                   minSdk 19
                   targetSdk 34
-                  versionCode 19
-                  versionName "0.1.19"
+                  versionCode 20
+                  versionName "0.1.20"
                   multiDexEnabled true
               }
 
@@ -202,7 +202,7 @@ jobs:
                   <TextView
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:text="Mg Server v0.1.19 — Mag"
+                      android:text="Mg Server v0.1.20 — Mag"
                       android:textColor="#FFFFFF"
                       android:textSize="22sp"
                       android:textStyle="bold" />
@@ -260,7 +260,7 @@ jobs:
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:layout_marginTop="10dp"
-                      android:text="كلمة المرور (تُطلب عند كل جلسة جديدة في المتصفح)"
+                      android:text="كلمة المرور (تُطلب عند الدخول من المتصفح أو Mg Cinema)"
                       android:textColor="#C5CADB"
                       android:textSize="13sp" />
 
@@ -401,7 +401,7 @@ jobs:
 
           public class MainActivity extends AppCompatActivity {
 
-              private static final String APP_VERSION = "0.1.19";
+              private static final String APP_VERSION = "0.1.20";
               private static final String DEFAULT_IP = "192.168.1.200";
               private static final String SESSION_COOKIE_NAME = "mg_session";
 
@@ -524,7 +524,15 @@ jobs:
                   return false;
               }
 
-              private String buildCaptiveLoginPageHtml() {
+              private boolean isAuthorizedRequest(String cookieHeader, String suppliedPassParam) {
+                  if (!isPasswordEnabled()) return true;
+                  if (hasValidSessionCookie(cookieHeader)) return true;
+                  String configured = etPassword.getText().toString();
+                  return suppliedPassParam != null && !suppliedPassParam.isEmpty() && suppliedPassParam.equals(configured);
+              }
+
+              private String buildCaptiveLoginPageHtml(String errorMsg) {
+                  String errHtml = (errorMsg == null || errorMsg.isEmpty()) ? "" : ("<div class='msg'>" + escapeHtml(errorMsg) + "</div>");
                   return "<!DOCTYPE html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'>"
                        + "<meta http-equiv='Cache-Control' content='no-store, no-cache, must-revalidate'>"
                        + "<title>تسجيل الدخول — Mg Server v" + APP_VERSION + "</title>"
@@ -536,22 +544,17 @@ jobs:
                        + "p{margin:0 0 16px;font-size:13px;color:#9ca3af;}"
                        + "input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #2d3548;background:#090b10;color:#fff;font-size:14px;margin-bottom:12px;}"
                        + "button{width:100%;padding:11px;border:none;border-radius:10px;background:#e50914;color:#fff;font-size:14px;font-weight:bold;cursor:pointer;}"
-                       + ".msg{margin-top:10px;font-size:12px;color:#ff6b72;min-height:18px;}"
+                       + ".msg{margin-top:10px;font-size:12px;color:#ff6b72;}"
                        + "</style></head><body>"
                        + "<div class='box'>"
                        + "<h2>Mg Server • Mag</h2>"
                        + "<p>أدخل كلمة المرور للوصول إلى السيرفر المحلي</p>"
-                       + "<input id='pw' type='password' placeholder='كلمة المرور' autocomplete='off'>"
-                       + "<button onclick='loginNow()'>تسجيل الدخول</button>"
-                       + "<div class='msg' id='msg'></div>"
-                       + "</div>"
-                       + "<script>"
-                       + "function loginNow(){const v=document.getElementById('pw').value;const msg=document.getElementById('msg');msg.textContent='';"
-                       + "fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:v})})"
-                       + ".then(r=>{if(r.ok){window.location.replace('/');}else{msg.textContent='كلمة المرور غير صحيحة';}})"
-                       + ".catch(()=>{msg.textContent='تعذر الاتصال بالسيرفر';});}"
-                       + "document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')loginNow();});"
-                       + "</script></body></html>";
+                       + "<form method='POST' action='/login'>"
+                       + "<input id='pw' name='password' type='password' placeholder='كلمة المرور' autocomplete='off' autofocus>"
+                       + "<button type='submit'>تسجيل الدخول</button>"
+                       + "</form>"
+                       + errHtml
+                       + "</div></body></html>";
               }
 
               private void requestStorageIfNeeded() {
@@ -871,15 +874,6 @@ jobs:
                       sections.append(renderSection("pdfs", "ملفات PDF", pdfCards.toString()));
                       sections.append(renderSection("apks", "ملفات APK", apkCards.toString()));
 
-                      String lockBlock = "";
-                      if (!pass.isEmpty() && !unlockedInSession) {
-                          lockBlock = "<div id='lock' class='lock-overlay'><div class='lock-box'>"
-                                    + "<h3>قفل Mg Server</h3>"
-                                    + "<input id='pw' type='password' placeholder='أدخل كلمة المرور'>"
-                                    + "<button onclick=\"submitSessionLogin()\">دخول</button>"
-                                    + "</div></div>";
-                      }
-
                       String currentTitle = normRel.isEmpty() ? "MG Server" : normRel;
 
                       return "<!DOCTYPE html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'>"
@@ -903,13 +897,8 @@ jobs:
                            + ".title{margin:6px 0 8px;font-size:13px;word-break:break-word;}"
                            + "video,audio{width:100%;border-radius:8px;margin-top:4px;}"
                            + "img{width:100%;height:145px;object-fit:cover;border-radius:8px;}"
-                           + ".lock-overlay{position:fixed;inset:0;background:#090b10;display:flex;align-items:center;justify-content:center;z-index:99;}"
-                           + ".lock-box{background:#131722;padding:22px;border-radius:14px;width:280px;text-align:center;border:1px solid rgba(255,255,255,0.1);}"
-                           + ".lock-box input{width:100%;padding:9px;margin:10px 0;border-radius:8px;border:1px solid #2d3548;background:#090b10;color:#fff;}"
-                           + ".lock-box button{width:100%;padding:9px;border:none;border-radius:8px;background:#e50914;color:#fff;font-weight:bold;cursor:pointer;}"
                            + "</style></head><body>"
                            + "<div class='ambient-glow' id='glow'></div>"
-                           + lockBlock
                            + "<div class='topbar'><div><strong>Mg Server v" + APP_VERSION + " — Mag</strong> <span class='badge'>" + escapeHtml(ip) + ":" + escapeHtml(port) + "</span></div>"
                            + "<div style='display:flex;align-items:center;gap:10px;'><span style='font-size:13px;color:#9ca3af;'>المسار: /" + escapeHtml(currentTitle) + "</span>"
                            + (!pass.isEmpty() ? "<button class='logout-btn' onclick='doWebLogout()'>تسجيل خروج</button>" : "")
@@ -929,8 +918,7 @@ jobs:
                            + "window.addEventListener('scroll',()=>{const max=Math.max(1,document.body.scrollHeight-window.innerHeight);const p=window.scrollY/max;glow.style.setProperty('--glow-y',(15+p*65)+'%');glow.style.setProperty('--glow-y2',(80-p*60)+'%');},{passive:true});"
                            + "function filterCat(cat,btn){document.querySelectorAll('.cat-btn').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');"
                            + "document.querySelectorAll('.sec').forEach(s=>{s.style.display=(cat==='all'||s.dataset.cat===cat)?'block':'none';});}"
-                           + "function submitSessionLogin(){const v=document.getElementById('pw').value;fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:v})}).then(r=>{if(r.ok){window.location.reload();}else{alert('كلمة المرور غير صحيحة');}});}"
-                           + "function doWebLogout(){fetch('/api/auth/logout',{method:'POST'}).then(()=>{window.location.reload();});}"
+                           + "function doWebLogout(){fetch('/api/auth/logout',{method:'POST'}).then(()=>{window.location.replace('/');});}"
                            + "</script></body></html>";
                   } catch (Exception e) {
                       return "<h1>تعذر توليد صفحة المجلد</h1>";
@@ -961,27 +949,38 @@ jobs:
                   return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "");
               }
 
-              private String extractJsonPassword(String rawBody) {
-                  if (rawBody == null) return "";
-                  int idx = rawBody.indexOf("\"password\"");
-                  if (idx < 0) return "";
-                  int colon = rawBody.indexOf(':', idx);
-                  if (colon < 0) return "";
-                  int firstQuote = rawBody.indexOf('"', colon + 1);
-                  if (firstQuote < 0) return "";
-                  StringBuilder sb = new StringBuilder();
-                  for (int i = firstQuote + 1; i < rawBody.length(); i++) {
-                      char c = rawBody.charAt(i);
-                      if (c == '\\' && i + 1 < rawBody.length()) {
-                          i++;
-                          sb.append(rawBody.charAt(i));
-                      } else if (c == '"') {
-                          break;
-                      } else {
-                          sb.append(c);
+              private String extractPasswordFromBody(String rawBody) {
+                  if (rawBody == null || rawBody.isEmpty()) return "";
+                  if (rawBody.contains("\"password\"")) {
+                      int idx = rawBody.indexOf("\"password\"");
+                      int colon = rawBody.indexOf(':', idx);
+                      if (colon >= 0) {
+                          int firstQuote = rawBody.indexOf('"', colon + 1);
+                          if (firstQuote >= 0) {
+                              StringBuilder sb = new StringBuilder();
+                              for (int i = firstQuote + 1; i < rawBody.length(); i++) {
+                                  char c = rawBody.charAt(i);
+                                  if (c == '\\' && i + 1 < rawBody.length()) {
+                                      i++;
+                                      sb.append(rawBody.charAt(i));
+                                  } else if (c == '"') {
+                                      break;
+                                  } else {
+                                      sb.append(c);
+                                  }
+                              }
+                              return sb.toString();
+                          }
                       }
                   }
-                  return sb.toString();
+                  for (String pair : rawBody.split("&")) {
+                      if (pair.startsWith("password=")) {
+                          try {
+                              return URLDecoder.decode(pair.substring(9), "UTF-8");
+                          } catch (Exception ignored) {}
+                      }
+                  }
+                  return "";
               }
 
               private void refreshSummary() {
@@ -1077,10 +1076,28 @@ jobs:
                       }
 
                       String rawRequest = reqParts[1];
+                      String queryPart = rawRequest.contains("?") ? rawRequest.substring(rawRequest.indexOf('?') + 1) : "";
                       String pathPart = rawRequest.split("\\?")[0];
                       String cleanPath = URLDecoder.decode(pathPart, "UTF-8");
 
-                      if (cleanPath.equals("/api/auth/login") && method.equals("POST")) {
+                      String passParam = "";
+                      String subQuery = "";
+                      if (!queryPart.isEmpty()) {
+                          for (String param : queryPart.split("&")) {
+                              int eq = param.indexOf('=');
+                              if (eq > 0) {
+                                  String k = param.substring(0, eq);
+                                  String v = URLDecoder.decode(param.substring(eq + 1), "UTF-8");
+                                  if ("pass".equals(k) || "password".equals(k)) {
+                                      passParam = v;
+                                  } else if ("path".equals(k) || "dir".equals(k)) {
+                                      subQuery = v;
+                                  }
+                              }
+                          }
+                      }
+
+                      if ((cleanPath.equals("/login") || cleanPath.equals("/api/auth/login")) && method.equals("POST")) {
                           char[] buf = new char[Math.max(0, Math.min(contentLength, 4096))];
                           int readTotal = 0;
                           while (readTotal < buf.length) {
@@ -1089,7 +1106,7 @@ jobs:
                               readTotal += r;
                           }
                           String bodyStr = new String(buf, 0, readTotal);
-                          String suppliedPass = extractJsonPassword(bodyStr);
+                          String suppliedPass = extractPasswordFromBody(bodyStr);
                           String configuredPass = etPassword.getText().toString();
 
                           if (configuredPass.isEmpty() || configuredPass.equals(suppliedPass)) {
@@ -1097,24 +1114,43 @@ jobs:
                                   activeSessionToken = UUID.randomUUID().toString();
                               }
                               String cookieLine = activeSessionToken != null
-                                      ? ("Set-Cookie: " + SESSION_COOKIE_NAME + "=" + activeSessionToken + "; Path=/; HttpOnly; SameSite=Lax\r\n")
+                                      ? ("Set-Cookie: " + SESSION_COOKIE_NAME + "=" + activeSessionToken + "; Path=/; SameSite=Lax\r\n")
                                       : "";
-                              byte[] okBody = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
-                              PrintWriter pw = new PrintWriter(out, false);
-                              pw.print("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
-                                     + cookieLine
-                                     + "Cache-Control: no-store\r\nContent-Length: " + okBody.length + "\r\nConnection: close\r\n\r\n");
-                              pw.flush();
-                              out.write(okBody);
-                              out.flush();
+                              if (cleanPath.equals("/login")) {
+                                  PrintWriter pw = new PrintWriter(out, false);
+                                  pw.print("HTTP/1.1 302 Found\r\nLocation: /\r\n"
+                                         + cookieLine
+                                         + "Cache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                  pw.flush();
+                                  out.flush();
+                              } else {
+                                  byte[] okBody = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+                                  PrintWriter pw = new PrintWriter(out, false);
+                                  pw.print("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
+                                         + cookieLine
+                                         + "Cache-Control: no-store\r\nContent-Length: " + okBody.length + "\r\nConnection: close\r\n\r\n");
+                                  pw.flush();
+                                  out.write(okBody);
+                                  out.flush();
+                              }
                           } else {
-                              byte[] errBody = "{\"ok\":false}".getBytes(StandardCharsets.UTF_8);
-                              PrintWriter pw = new PrintWriter(out, false);
-                              pw.print("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\n"
-                                     + "Cache-Control: no-store\r\nContent-Length: " + errBody.length + "\r\nConnection: close\r\n\r\n");
-                              pw.flush();
-                              out.write(errBody);
-                              out.flush();
+                              if (cleanPath.equals("/login")) {
+                                  byte[] errPage = buildCaptiveLoginPageHtml("كلمة المرور غير صحيحة").getBytes(StandardCharsets.UTF_8);
+                                  PrintWriter pw = new PrintWriter(out, false);
+                                  pw.print("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                                         + "Cache-Control: no-store\r\nContent-Length: " + errPage.length + "\r\nConnection: close\r\n\r\n");
+                                  pw.flush();
+                                  out.write(errPage);
+                                  out.flush();
+                              } else {
+                                  byte[] errBody = "{\"ok\":false}".getBytes(StandardCharsets.UTF_8);
+                                  PrintWriter pw = new PrintWriter(out, false);
+                                  pw.print("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\n"
+                                         + "Cache-Control: no-store\r\nContent-Length: " + errBody.length + "\r\nConnection: close\r\n\r\n");
+                                  pw.flush();
+                                  out.write(errBody);
+                                  out.flush();
+                              }
                           }
                           return;
                       }
@@ -1134,10 +1170,10 @@ jobs:
 
                       if (!method.equals("GET")) return;
 
-                      boolean unlocked = hasValidSessionCookie(cookieHeader);
+                      boolean unlocked = isAuthorizedRequest(cookieHeader, passParam);
 
                       if (!unlocked && !cleanPath.startsWith("/api/")) {
-                          byte[] loginBody = buildCaptiveLoginPageHtml().getBytes(StandardCharsets.UTF_8);
+                          byte[] loginBody = buildCaptiveLoginPageHtml("").getBytes(StandardCharsets.UTF_8);
                           PrintWriter pw = new PrintWriter(out, false);
                           pw.print("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
                                  + "Cache-Control: no-store, no-cache, must-revalidate\r\nContent-Length: " + loginBody.length + "\r\nConnection: close\r\n\r\n");
@@ -1159,15 +1195,6 @@ jobs:
                               out.write(lockJson);
                               out.flush();
                               return;
-                          }
-                          String subQuery = "";
-                          if (rawRequest.contains("?")) {
-                              String q = rawRequest.substring(rawRequest.indexOf('?') + 1);
-                              for (String param : q.split("&")) {
-                                  if (param.startsWith("path=") || param.startsWith("dir=")) {
-                                      subQuery = URLDecoder.decode(param.substring(param.indexOf('=') + 1), "UTF-8");
-                                  }
-                              }
                           }
                           String subRel = subQuery.replaceFirst("^/+", "").replace("..", "").replaceAll("/+$", "");
                           File targetDir = subRel.isEmpty() ? root : resolveVirtualPath(subRel);
@@ -1355,10 +1382,10 @@ jobs:
             grep -E "FAILURE:|Execution failed for task|Caused by:|error:" -A 4 build.log | tail -n 60 || true
             exit $EXIT_CODE
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Server-v0.1.19.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Server-v0.1.20.apk"
 
       - name: Upload Mg Server APK
         uses: actions/upload-artifact@v4
         with:
           name: mg-server-native-apk
-          path: MgServerProject/app/build/outputs/apk/debug/MG-Server-v0.1.19.apk
+          path: MgServerProject/app/build/outputs/apk/debug/MG-Server-v0.1.20.apk
