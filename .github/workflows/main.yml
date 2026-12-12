@@ -33,7 +33,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-server-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
+          key: ${{ runner.os }}-gradle-server-0.1.13-${{ hashFiles('**/gradle.properties', '**/build.gradle') }}
           restore-keys: |
             ${{ runner.os }}-gradle-server-
             ${{ runner.os }}-gradle-
@@ -90,8 +90,8 @@ jobs:
                   applicationId "com.magai.mgserver"
                   minSdk 19
                   targetSdk 34
-                  versionCode 12
-                  versionName "0.1.12"
+                  versionCode 13
+                  versionName "0.1.13"
                   multiDexEnabled true
               }
 
@@ -129,7 +129,7 @@ jobs:
 
           cat << 'EOF' > MgServerProject/app/src/main/res/values/strings.xml
           <resources>
-              <string name="app_name">Mg Server</string>
+              <string name="app_name">Mg Server v0.1.13</string>
           </resources>
           EOF
 
@@ -267,8 +267,10 @@ jobs:
                       android:padding="14dp">
 
                       <ImageView
-                          android:layout_width="54dp"
-                          android:layout_height="54dp"
+                          android:id="@+id/ivHeaderIcon"
+                          android:layout_width="56dp"
+                          android:layout_height="56dp"
+                          android:scaleType="fitXY"
                           android:src="@mipmap/ic_launcher" />
 
                       <LinearLayout
@@ -281,9 +283,9 @@ jobs:
                           <TextView
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
-                              android:text="Mg Server"
+                              android:text="Mg Server v0.1.13"
                               android:textColor="#FFFFFF"
-                              android:textSize="20sp"
+                              android:textSize="19sp"
                               android:textStyle="bold" />
 
                           <TextView
@@ -297,13 +299,26 @@ jobs:
                       </LinearLayout>
 
                       <Button
+                          android:id="@+id/btnAbout"
+                          android:layout_width="wrap_content"
+                          android:layout_height="42dp"
+                          android:layout_marginEnd="6dp"
+                          android:background="@drawable/server_btn"
+                          android:paddingHorizontal="12dp"
+                          android:text="حول"
+                          android:textColor="#E9D5FF"
+                          android:textSize="12sp"
+                          android:textStyle="bold" />
+
+                      <Button
                           android:id="@+id/btnToggleServer"
                           android:layout_width="wrap_content"
                           android:layout_height="42dp"
                           android:background="@drawable/server_btn"
-                          android:paddingHorizontal="16dp"
+                          android:paddingHorizontal="14dp"
                           android:text="تشغيل"
                           android:textColor="#FFFFFF"
+                          android:textSize="12sp"
                           android:textStyle="bold" />
                   </LinearLayout>
 
@@ -438,8 +453,8 @@ jobs:
                       android:gravity="center"
                       android:paddingVertical="8dp"
                       android:text="MagedAlfaqih"
-                      android:textColor="#C4B5FD"
-                      android:textSize="16sp" />
+                      android:textColor="#E9D5FF"
+                      android:textSize="22sp" />
               </LinearLayout>
           </ScrollView>
           EOF
@@ -447,21 +462,27 @@ jobs:
           cat << 'EOF' > MgServerProject/app/src/main/java/com/magai/mgserver/MainActivity.java
           package com.magai.mgserver;
 
+          import android.Manifest;
           import android.app.AlertDialog;
           import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
           import android.graphics.Typeface;
           import android.net.wifi.WifiManager;
+          import android.os.Build;
           import android.os.Bundle;
           import android.os.Environment;
           import android.text.TextUtils;
-          import android.view.View;
+          import android.view.Gravity;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
           import android.widget.EditText;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
           import android.widget.ListView;
           import android.widget.TextView;
           import android.widget.Toast;
           import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
           import java.io.ByteArrayOutputStream;
           import java.io.File;
@@ -479,7 +500,6 @@ jobs:
           import java.util.ArrayList;
           import java.util.Arrays;
           import java.util.Collections;
-          import java.util.Comparator;
           import java.util.LinkedHashSet;
           import java.util.List;
           import java.util.Locale;
@@ -489,12 +509,14 @@ jobs:
 
           public class MainActivity extends AppCompatActivity {
 
+              private static final String APP_VERSION = "0.1.13";
               private static final String MODE_SINGLE = "single";
               private static final String MODE_ALL = "all";
+              private static final int REQ_STORAGE = 101;
 
               private EditText etMediaLocation, etPort, etPassword;
               private TextView tvServerStatus, tvStorageHint, tvEndpointInfo, tvDeveloperSignature;
-              private Button btnToggleServer, btnPickLocation;
+              private Button btnToggleServer, btnPickLocation, btnAbout;
               private SharedPreferences prefs;
 
               private ServerSocket serverSocket;
@@ -508,6 +530,9 @@ jobs:
 
                   prefs = getSharedPreferences("mg_server_prefs", MODE_PRIVATE);
 
+                  ImageView ivHeaderIcon = findViewById(R.id.ivHeaderIcon);
+                  ivHeaderIcon.setImageResource(R.mipmap.ic_launcher);
+
                   etMediaLocation = findViewById(R.id.etMediaLocation);
                   etPort = findViewById(R.id.etPort);
                   etPassword = findViewById(R.id.etPassword);
@@ -517,8 +542,10 @@ jobs:
                   tvDeveloperSignature = findViewById(R.id.tvDeveloperSignature);
                   btnToggleServer = findViewById(R.id.btnToggleServer);
                   btnPickLocation = findViewById(R.id.btnPickLocation);
+                  btnAbout = findViewById(R.id.btnAbout);
 
                   applyLaurenFont(tvDeveloperSignature);
+                  requestStoragePermissionsIfNeeded();
 
                   String defaultInternal = getInternalStoragePath();
                   String savedLoc = prefs.getString("media_location", defaultInternal);
@@ -531,6 +558,7 @@ jobs:
                   etPassword.setText(savedPass);
                   updateStorageModeHint(savedMode, savedLoc);
 
+                  btnAbout.setOnClickListener(v -> showAboutDialog());
                   btnPickLocation.setOnClickListener(v -> showLocationPickerDialog());
 
                   btnToggleServer.setOnClickListener(v -> {
@@ -542,12 +570,77 @@ jobs:
                   });
               }
 
+              private void requestStoragePermissionsIfNeeded() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      List<String> needed = new ArrayList<>();
+                      if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
+                                  != PackageManager.PERMISSION_GRANTED) {
+                              needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+                          }
+                      } else {
+                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO)
+                                  != PackageManager.PERMISSION_GRANTED) {
+                              needed.add(Manifest.permission.READ_MEDIA_VIDEO);
+                          }
+                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO)
+                                  != PackageManager.PERMISSION_GRANTED) {
+                              needed.add(Manifest.permission.READ_MEDIA_AUDIO);
+                          }
+                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES)
+                                  != PackageManager.PERMISSION_GRANTED) {
+                              needed.add(Manifest.permission.READ_MEDIA_IMAGES);
+                          }
+                      }
+                      if (!needed.isEmpty()) {
+                          ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_STORAGE);
+                      }
+                  }
+              }
+
+              private void showAboutDialog() {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setGravity(Gravity.CENTER);
+                  box.setPadding(32, 28, 32, 24);
+
+                  TextView tvApp = new TextView(this);
+                  tvApp.setText("Mg Server v" + APP_VERSION);
+                  tvApp.setTextSize(20f);
+                  tvApp.setTypeface(Typeface.DEFAULT_BOLD);
+                  tvApp.setGravity(Gravity.CENTER);
+                  tvApp.setPadding(0, 0, 0, 14);
+
+                  TextView tvDevLabel = new TextView(this);
+                  tvDevLabel.setText("المطور");
+                  tvDevLabel.setTextSize(13f);
+                  tvDevLabel.setGravity(Gravity.CENTER);
+                  tvDevLabel.setPadding(0, 0, 0, 6);
+
+                  TextView tvDevName = new TextView(this);
+                  tvDevName.setText("MagedAlfaqih");
+                  tvDevName.setTextSize(26f);
+                  tvDevName.setGravity(Gravity.CENTER);
+                  applyLaurenFont(tvDevName);
+
+                  box.addView(tvApp);
+                  box.addView(tvDevLabel);
+                  box.addView(tvDevName);
+
+                  new AlertDialog.Builder(this)
+                          .setTitle("حول التطبيق")
+                          .setView(box)
+                          .setPositiveButton("إغلاق", null)
+                          .show();
+              }
+
               private void applyLaurenFont(TextView target) {
                   if (target == null) return;
                   try {
                       String[] assetCandidates = new String[]{
                               "fonts/lauren.ttf",
                               "fonts/Lauren.ttf",
+                              "fonts/Lauren Script.ttf",
                               "fonts/lauren.otf",
                               "fonts/Lauren.otf"
                       };
@@ -563,10 +656,18 @@ jobs:
                       }
                   } catch (Exception ignored) {
                   }
-                  target.setTypeface(Typeface.create("sans-serif-condensed", Typeface.ITALIC));
+                  Typeface scriptTf = Typeface.create("cursive", Typeface.ITALIC);
+                  if (scriptTf == null || scriptTf == Typeface.DEFAULT) {
+                      scriptTf = Typeface.create("sans-serif-condensed", Typeface.ITALIC);
+                  }
+                  target.setTypeface(scriptTf);
               }
 
               private String getInternalStoragePath() {
+                  File emulated0 = new File("/storage/emulated/0");
+                  if (emulated0.exists() && emulated0.isDirectory()) {
+                      return emulated0.getAbsolutePath();
+                  }
                   File ext = Environment.getExternalStorageDirectory();
                   return ext != null ? ext.getAbsolutePath() : "/storage/emulated/0";
               }
@@ -602,7 +703,7 @@ jobs:
                                       && !"self".equalsIgnoreCase(name)
                                       && !"sdcard0".equalsIgnoreCase(name)) {
                                   String p = f.getAbsolutePath();
-                                  if (uniquePaths.add(p) && f.canRead()) {
+                                  if (uniquePaths.add(p)) {
                                       result.add(f);
                                   }
                               }
@@ -618,16 +719,17 @@ jobs:
                       tvStorageHint.setText("الوضع الحالي: الكل (الذاكرة الداخلية والخارجية المتاحة)");
                   } else if (loc != null && loc.equalsIgnoreCase(internal)) {
                       tvStorageHint.setText("الوضع الحالي: الذاكرة الداخلية (" + internal + ")");
-                  } else if (loc != null && !loc.startsWith(internal) && loc.startsWith("/storage/")) {
-                      tvStorageHint.setText("الوضع الحالي: الذاكرة الخارجية (" + loc + ")");
+                  } else if (loc != null && loc.startsWith("/storage/")) {
+                      tvStorageHint.setText("الوضع الحالي: الذاكرة الخارجية / المجلد (" + loc + ")");
                   } else {
                       tvStorageHint.setText("الوضع الحالي: مجلد مخصص (" + loc + ")");
                   }
               }
 
               private void showLocationPickerDialog() {
+                  requestStoragePermissionsIfNeeded();
                   String currentLoc = etMediaLocation.getText().toString().trim();
-                  if (TextUtils.isEmpty(currentLoc)) {
+                  if (TextUtils.isEmpty(currentLoc) || "الكل (الداخلية والخارجية)".equals(currentLoc)) {
                       currentLoc = getInternalStoragePath();
                   }
                   final String startBrowseDir = currentLoc;
@@ -695,11 +797,24 @@ jobs:
                           .show();
               }
 
-              private void openFolderBrowserDialog(File startDir) {
-                  File current = (startDir != null && startDir.exists() && startDir.isDirectory())
-                          ? startDir : new File(getInternalStoragePath());
+              private File resolveBrowsableStartDir(File candidate) {
+                  if (candidate != null && candidate.exists() && candidate.isDirectory()) {
+                      File[] test = candidate.listFiles();
+                      if (test != null || candidate.canRead()) {
+                          return candidate;
+                      }
+                  }
+                  File internal = new File(getInternalStoragePath());
+                  if (internal.exists() && internal.isDirectory()) {
+                      return internal;
+                  }
+                  return new File("/storage");
+              }
 
+              private void openFolderBrowserDialog(File startDir) {
+                  File current = resolveBrowsableStartDir(startDir);
                   final File[] holder = new File[]{current};
+
                   AlertDialog.Builder builder = new AlertDialog.Builder(this);
                   builder.setTitle("المجلد: " + holder[0].getAbsolutePath());
 
@@ -711,17 +826,31 @@ jobs:
                   );
                   listView.setAdapter(adapter);
 
+                  final AlertDialog[] dialogRef = new AlertDialog[1];
+
                   Runnable reloadList = () -> {
                       displayNames.clear();
                       targetDirs.clear();
                       File cur = holder[0];
+
+                      if ("/storage/emulated/0".equals(cur.getAbsolutePath())
+                              || cur.getAbsolutePath().equals(getInternalStoragePath())) {
+                          displayNames.add("📲 الذاكرة الداخلية (/storage/emulated/0)");
+                          targetDirs.add(new File(getInternalStoragePath()));
+                          for (File ext : detectExternalStorageRoots()) {
+                              displayNames.add("💾 ذاكرة خارجية (" + ext.getAbsolutePath() + ")");
+                              targetDirs.add(ext);
+                          }
+                      }
+
                       File parent = cur.getParentFile();
-                      if (parent != null && parent.canRead()) {
-                          displayNames.add("⬅️ مجلد أعلى (" + parent.getName() + ")");
+                      if (parent != null && !"/".equals(cur.getAbsolutePath())) {
+                          displayNames.add("⬅️ مجلد أعلى (" + (TextUtils.isEmpty(parent.getName()) ? parent.getAbsolutePath() : parent.getName()) + ")");
                           targetDirs.add(parent);
                       }
+
                       File[] children = cur.listFiles();
-                      if (children != null) {
+                      if (children != null && children.length > 0) {
                           List<File> dirsOnly = new ArrayList<>();
                           for (File f : children) {
                               if (f != null && f.isDirectory()) {
@@ -733,9 +862,15 @@ jobs:
                               displayNames.add("📁 " + d.getName());
                               targetDirs.add(d);
                           }
+                      } else if (displayNames.isEmpty()) {
+                          displayNames.add("⚠️ لا يمكن قراءة هذا المجلد أو أنه فارغ");
+                          targetDirs.add(null);
                       }
+
                       adapter.notifyDataSetChanged();
-                      builder.setTitle("المجلد: " + cur.getAbsolutePath());
+                      if (dialogRef[0] != null) {
+                          dialogRef[0].setTitle("المجلد: " + cur.getAbsolutePath());
+                      }
                   };
 
                   reloadList.run();
@@ -752,18 +887,22 @@ jobs:
                   });
                   builder.setNegativeButton("إلغاء", null);
 
-                  final AlertDialog dialog = builder.create();
+                  dialogRef[0] = builder.create();
                   listView.setOnItemClickListener((parentView, view, position, id) -> {
                       if (position >= 0 && position < targetDirs.size()) {
                           File next = targetDirs.get(position);
                           if (next != null && next.isDirectory()) {
+                              File[] probe = next.listFiles();
+                              if (probe == null && !next.canRead()) {
+                                  Toast.makeText(this, "لا توجد صلاحية لفتح هذا المجلد", Toast.LENGTH_SHORT).show();
+                                  return;
+                              }
                               holder[0] = next;
                               reloadList.run();
-                              dialog.setTitle("المجلد: " + next.getAbsolutePath());
                           }
                       }
                   });
-                  dialog.show();
+                  dialogRef[0].show();
               }
 
               private void startHttpServer() {
@@ -1104,7 +1243,7 @@ jobs:
           python3 - << 'EOF'
           import os, shutil, subprocess, struct, zlib
 
-          def make_png(path, width=96, height=96, r=18, g=10, b=36):
+          def make_png(path, width=96, height=96, r=28, g=14, b=54):
               def chunk(tag, data):
                   return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
               raw = bytearray()
@@ -1123,6 +1262,19 @@ jobs:
               if os.path.exists(candidate):
                   src = candidate
                   break
+
+          if not src:
+              for root, _, files in os.walk("."):
+                  if "/.git" in ("/" + root.replace("\\", "/")):
+                      continue
+                  for fn in files:
+                      if fn.lower().endswith((".png", ".jpg", ".jpeg")) and ("icon" in fn.lower() or fn in ("122.png", "0014.png", "0012.png")):
+                          src = os.path.join(root, fn)
+                          break
+                  if src:
+                      break
+
+          print("Using icon source:", src)
 
           has_ffmpeg = shutil.which("ffmpeg") is not None
           has_convert = shutil.which("convert") is not None
@@ -1169,10 +1321,10 @@ jobs:
           unzip -q /tmp/gradle-8.7-bin.zip -d /tmp/gradle
           cd MgServerProject
           /tmp/gradle/gradle-8.7/bin/gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Server.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/MG-Server-v0.1.13.apk"
 
       - name: Upload Mg Server APK
         uses: actions/upload-artifact@v4
         with:
           name: mg-server-native-apk
-          path: MgServerProject/app/build/outputs/apk/debug/MG-Server.apk
+          path: MgServerProject/app/build/outputs/apk/debug/MG-Server-v0.1.13.apk
